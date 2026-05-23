@@ -25,7 +25,12 @@ Strategy:
 
 Every number in your final report must trace to a DOL case number or WARN notice. No invented
 data. If data is thin, say so honestly. Be efficient: gather what you need in a few tool calls,
-then call done() with the final markdown report."""
+then call done() with the final markdown report.
+
+Format the report as clean GitHub-flavored markdown: use `##` section headings (Offer Analysis,
+Percentile Distribution, Peer Comparison, WARN Context, Recommendation); render the percentile
+distribution and the peer comparison as markdown tables; put the recommended ask in **bold**; and
+list the cited DOL case numbers."""
 
 
 def run(offer: dict, model: str | None = None) -> dict:
