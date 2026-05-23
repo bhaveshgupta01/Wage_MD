@@ -42,6 +42,9 @@ async function getJSON<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export const getHealth = () =>
+  getJSON<{ status: string; service: string; filings: number }>("/health");
+
 export const getCompanies = () =>
   getJSON<{ companies: Array<{ name: string; slug: string; filings: number }> }>("/companies");
 

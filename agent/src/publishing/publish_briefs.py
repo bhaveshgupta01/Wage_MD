@@ -14,7 +14,15 @@ from . import brief_generator, senso_client
 
 
 def publish_briefs(companies: list[str] | None = None, min_sample: int = 10) -> list[dict]:
-    companies = companies or TARGET_COMPANIES
+    if companies is None:  # default: every company in the corpus with enough filings
+        from ..core.clickhouse_client import query
+
+        companies = [
+            r[0] for r in query(
+                "SELECT employer_normalized, count() c FROM filings WHERE wage_low_usd>0 "
+                "GROUP BY employer_normalized HAVING c >= %(m)s ORDER BY c DESC", {"m": min_sample},
+            ).result_rows
+        ] or TARGET_COMPANIES
     results: list[dict] = []
     with span("publish.briefs", companies=len(companies)):
         for c in companies:
