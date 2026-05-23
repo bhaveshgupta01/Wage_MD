@@ -109,21 +109,25 @@ def peer_companies(company: str, role_family: str = "") -> list[dict]:
 
 
 def warn_context(company: str, timeframe_days: int = 540) -> dict:
+    agg = query(
+        "SELECT count(), sum(employees_affected) FROM warn_filings "
+        "WHERE employer_normalized = %(c)s AND notice_date >= today() - %(d)s",
+        {"c": company, "d": int(timeframe_days)},
+    ).result_rows[0]
     rows = query(
-        "SELECT toString(notice_date), toString(effective_date), employees_affected, raw_data "
+        "SELECT toString(notice_date), toString(effective_date), employees_affected "
         "FROM warn_filings WHERE employer_normalized = %(c)s AND notice_date >= today() - %(d)s "
-        "ORDER BY notice_date DESC LIMIT 15",
+        "ORDER BY employees_affected DESC LIMIT 8",
         {"c": company, "d": int(timeframe_days)},
     ).result_rows
-    total = sum(int(r[2]) for r in rows)
     return {
         "company": company,
         "window_days": int(timeframe_days),
-        "notice_count": len(rows),
-        "total_employees_affected": total,
+        "notice_count": int(agg[0]),
+        "total_employees_affected": int(agg[1]) if agg[1] else 0,
         "recent_notices": [
             {"notice_date": r[0], "effective_date": r[1], "employees_affected": int(r[2])}
-            for r in rows[:8]
+            for r in rows
         ],
     }
 

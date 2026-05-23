@@ -14,17 +14,25 @@ _BRIEF_CACHE: dict[str, dict] = {}
 
 
 def query_warn_filings(company: str, since_date: str = "2024-01-01") -> dict:
-    rows = query(
-        "SELECT toString(notice_date), toString(effective_date), employees_affected, raw_data "
+    agg = query(
+        "SELECT count(), sum(employees_affected), toString(max(notice_date)) FROM warn_filings "
+        "WHERE employer_normalized=%(c)s AND notice_date >= %(d)s",
+        {"c": company, "d": since_date},
+    ).result_rows[0]
+    sample = query(
+        "SELECT toString(notice_date), toString(effective_date), employees_affected "
         "FROM warn_filings WHERE employer_normalized=%(c)s AND notice_date >= %(d)s "
-        "ORDER BY notice_date DESC LIMIT 20",
+        "ORDER BY employees_affected DESC LIMIT 8",
         {"c": company, "d": since_date},
     ).result_rows
     return {
         "company": company,
-        "notice_count": len(rows),
-        "total_employees_affected": sum(int(r[2]) for r in rows),
-        "notices": [{"notice_date": r[0], "effective_date": r[1], "employees_affected": int(r[2])} for r in rows[:10]],
+        "notice_count": int(agg[0]),
+        "total_employees_affected": int(agg[1]) if agg[1] else 0,
+        "latest_notice": agg[2],
+        "largest_notices": [
+            {"notice_date": r[0], "effective_date": r[1], "employees_affected": int(r[2])} for r in sample
+        ],
     }
 
 
