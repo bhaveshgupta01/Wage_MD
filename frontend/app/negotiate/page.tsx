@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { postNegotiate, type AgentResult, type Offer } from "@/lib/api";
 
 const DEMO: Offer = {
@@ -76,8 +78,12 @@ export default function NegotiatePage() {
               ))}
             </ol>
           </div>
-          <article className="whitespace-pre-wrap rounded-md border border-neutral-200 p-4 text-sm leading-relaxed">
-            {report || "No report returned."}
+          <article className="prose prose-sm prose-neutral max-w-none rounded-md border border-neutral-200 p-5 prose-headings:font-semibold prose-table:text-xs prose-th:text-left prose-a:text-blue-700">
+            {report ? (
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{report}</ReactMarkdown>
+            ) : (
+              "No report returned."
+            )}
           </article>
         </div>
       )}
