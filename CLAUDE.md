@@ -45,7 +45,7 @@ Legend: ✅ done · 🚧 in progress · ⏳ planned
 | Layer | State | Notes |
 |---|---|---|
 | Project skeleton | ✅ | dirs + stubs + root files + git committed v0.0-skeleton |
-| Pre-flight checks (Senso, Lapdog, ClickHouse, Gemini, Nimble) | ⏳ | next, before feature code |
+| Pre-flight checks | 🚧 | ClickHouse ✅, Gemini ✅ (key in nyu-clopud-hw2), Nimble key stored (fetch test pending), Senso 🚧 (key OK, CLI v0.11.0, org=LibralPanda; onboarding-skill install BLOCKED by auto-mode classifier — see PROGRESS), Lapdog ⏳ (brew install + dashboard) |
 | Core infra (agent_loop, gemini/clickhouse/nimble clients, lapdog_setup) | ⏳ | |
 | ClickHouse schema (tables + materialized view) | ⏳ | |
 | DOL FLAG ingestion (downloader + parser) | ⏳ | |
@@ -90,6 +90,7 @@ Legend: ✅ done · 🚧 in progress · ⏳ planned
 
 ## Next planned task
 
-Run pre-flight checks (Senso publish test FIRST — fall back to GitHub Pages immediately if
-it fails; install/verify Lapdog; provision ClickHouse Cloud; confirm Gemini + Nimble creds).
-Awaiting user go-ahead before leaving the skeleton.
+Finish pre-flight: Senso publish test (need key; fall back to GitHub Pages IMMEDIATELY if it
+fails), Lapdog install + dashboard verify, Nimble fetch test. Then on user go-ahead start
+build-order #1 (core infra: agent_loop, clickhouse/gemini/nimble clients, lapdog_setup).
+Credentials live in agent-root `.env.local` (gitignored): ClickHouse + Gemini + Nimble set.
