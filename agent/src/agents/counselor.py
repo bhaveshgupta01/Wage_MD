@@ -30,7 +30,8 @@ then call done() with the final markdown report.
 Format the report as clean GitHub-flavored markdown: use `##` section headings (Offer Analysis,
 Percentile Distribution, Peer Comparison, WARN Context, Recommendation); render the percentile
 distribution and the peer comparison as markdown tables; put the recommended ask in **bold**; and
-list the cited DOL case numbers."""
+list the cited DOL case numbers. Output raw markdown only — do NOT wrap the whole report in a
+``` code fence."""
 
 
 def run(offer: dict, model: str | None = None) -> dict:

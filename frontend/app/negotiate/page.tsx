@@ -37,7 +37,13 @@ export default function NegotiatePage() {
     }
   }
 
-  const report = result && (typeof result.result === "string" ? result.result : result.result?.report) || "";
+  const rawReport =
+    (result && (typeof result.result === "string" ? result.result : result.result?.report)) || "";
+  // strip a wrapping ```markdown ... ``` fence so it renders as markdown, not a code block
+  const report = rawReport
+    .replace(/^\s*```(?:markdown|md)?\s*\n/i, "")
+    .replace(/\n?```\s*$/i, "")
+    .trim();
 
   return (
     <div className="flex flex-col gap-6">
