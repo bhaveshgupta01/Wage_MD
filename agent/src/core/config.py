@@ -47,6 +47,15 @@ class Settings(BaseSettings):
     # API
     api_host: str = "0.0.0.0"
     api_port: int = 8000
+    # CORS: comma-separated frontend origins allowed to call the API.
+    frontend_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    # Admin token (X-API-Key) required by write/agent-trigger endpoints. Empty = those
+    # endpoints are disabled (never exposed unauthenticated).
+    admin_token: str = ""
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [o.strip() for o in self.frontend_origins.split(",") if o.strip()]
 
     @property
     def repo_root(self) -> Path:

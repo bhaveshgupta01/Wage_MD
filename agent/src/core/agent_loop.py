@@ -46,6 +46,11 @@ class Tool:
 
 _SENTINEL = object()
 
+# Hard safety ceiling on agent loops. The documented default is 5; individual agents may
+# request up to this ceiling for multi-tool flows (see DECISIONS.md D14). run_agent clamps
+# any larger value so the runaway-cost bound is always enforced.
+MAX_ITERATIONS_CEILING = 8
+
 
 def _json_safe(v: Any) -> Any:
     return json.loads(json.dumps(v, default=str))
@@ -74,6 +79,7 @@ def run_agent(
     """
     gemini = gemini or get_gemini()
     model = model or settings.gemini_model_flash
+    max_iterations = max(1, min(int(max_iterations), MAX_ITERATIONS_CEILING))  # enforce hard ceiling
     impls = {t.name: t for t in tools}
     gem_tools = gemini.build_tools(
         [{"name": t.name, "description": t.description, "parameters": t.parameters} for t in tools]

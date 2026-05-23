@@ -139,11 +139,17 @@ def fetch_recent(since_date: str | None = None, limit: int | None = None) -> lis
     return rows[:limit] if limit else rows
 
 
-def ingest() -> dict:
-    with span("ingest.warn_ca"):
+def ingest(replace: bool = True) -> dict:
+    """Ingest the CA WARN report. replace=True does a full refresh (truncate first) so the
+    advertised `make seed` path is idempotent — the report is itself a full snapshot."""
+    with span("ingest.warn_ca", replace=replace):
         rows = parse(download())
+        if replace:
+            from ..core.clickhouse_client import command
+            command("TRUNCATE TABLE IF EXISTS warn_filings")
         n = insert_warn(rows)
-    return {"inserted": n, "distinct_employers": len({r["employer_normalized"] for r in rows})}
+    return {"inserted": n, "replaced": replace,
+            "distinct_employers": len({r["employer_normalized"] for r in rows})}
 
 
 if __name__ == "__main__":

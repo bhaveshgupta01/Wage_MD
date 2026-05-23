@@ -7,7 +7,7 @@ run_agent with investigator_tools + the SPEC prompt. Conservative by design.
 from __future__ import annotations
 
 from ..core.agent_loop import AgentLoopExhausted, run_agent
-from ..core.clickhouse_client import query
+from ..core.clickhouse_client import command, query
 from ..core.config import settings
 from ..tools.investigator_tools import get_tools
 
@@ -38,6 +38,18 @@ def _next_open_anomaly() -> dict | None:
     return {"anomaly_id": r[0], "severity": r[1], "description": r[2], "company": r[3]}
 
 
+def _set_anomaly_status(anomaly_id: str, status: str, notes: str = "") -> None:
+    """Move an anomaly through open -> investigating -> resolved/dismissed (synchronous mutation
+    so a subsequent run won't re-pick the same one)."""
+    if not anomaly_id:
+        return
+    command(
+        "ALTER TABLE anomalies UPDATE investigation_status=%(s)s, investigation_notes=%(n)s "
+        "WHERE anomaly_id=%(id)s SETTINGS mutations_sync=1",
+        {"s": status, "n": notes[:2000], "id": anomaly_id},
+    )
+
+
 def run(anomaly: dict | None = None, model: str | None = None) -> dict:
     anomaly = anomaly or _next_open_anomaly()
     if not anomaly:
@@ -50,8 +62,10 @@ def run(anomaly: dict | None = None, model: str | None = None) -> dict:
         "Query the WARN and salary data to verify it, and if it's real and material, regenerate "
         "and publish the company's brief to cited.md. Then call done() with your decision and the URL."
     )
+    aid = anomaly.get("anomaly_id")
+    _set_anomaly_status(aid, "investigating")
     try:
-        return run_agent(
+        result = run_agent(
             goal=goal,
             tools=get_tools(),
             system_prompt=SYSTEM_PROMPT,
@@ -60,7 +74,21 @@ def run(anomaly: dict | None = None, model: str | None = None) -> dict:
             max_iterations=8,
         )
     except AgentLoopExhausted as e:
-        return {"status": "exhausted", "iterations": e.iterations, "goal": e.goal}
+        result = {"status": "exhausted", "iterations": e.iterations, "goal": e.goal, "trace": []}
+
+    # Resolve if the agent published a brief; otherwise mark dismissed (so it isn't re-investigated).
+    trace = result.get("trace", []) if isinstance(result, dict) else []
+    published = any(
+        t.get("tool") in ("publish_to_senso", "publish_anomaly_note")
+        and isinstance(t.get("result"), dict) and t["result"].get("url")
+        for t in trace
+    )
+    res = result.get("result") if isinstance(result, dict) else None
+    notes = res.get("summary", "") if isinstance(res, dict) else str(res or result.get("status", ""))
+    _set_anomaly_status(aid, "resolved" if published else "dismissed", notes)
+    result["anomaly_id"] = aid
+    result["republished"] = published
+    return result
 
 
 if __name__ == "__main__":

@@ -77,11 +77,18 @@ def regenerate_company_brief(company: str) -> dict:
     }
 
 
+MIN_BRIEF_SAMPLE = 5  # don't publish a company brief we can't stand behind
+
+
 def publish_to_senso(company: str) -> dict:
     brief = _BRIEF_CACHE.get(company)
     if not brief:
         brief = brief_generator.generate_brief(company)
         _BRIEF_CACHE[company] = brief
+    if brief["sample_size"] < MIN_BRIEF_SAMPLE:
+        return {"published": False, "company": company, "sample_size": brief["sample_size"],
+                "reason": f"only {brief['sample_size']} DOL filings — too few to publish a credible "
+                          "company brief; use publish_anomaly_note for the event instead"}
     return senso_client.publish_brief(
         company, brief["markdown"],
         summary=f"DOL-verified salary brief for {company} (WAGE.md).",

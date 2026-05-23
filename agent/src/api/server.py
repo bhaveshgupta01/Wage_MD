@@ -7,18 +7,37 @@ decisions.
 """
 from __future__ import annotations
 
-from fastapi import FastAPI
+import threading
+
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from ..agents import counselor, investigator, scout
 from ..core.clickhouse_client import query
+from ..core.config import settings
 from ..normalization.companies import TARGET_COMPANIES
 
 app = FastAPI(title="WAGE.md API", version="1.0.0")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+# CORS restricted to the configured frontend origin(s), not "*".
+app.add_middleware(
+    CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"]
+)
+
+# The agents use process-global staging (scout_tools._STAGED, investigator_tools._BRIEF_CACHE),
+# so serialize agent runs to avoid cross-request corruption under the threadpool.
+_AGENT_LOCK = threading.Lock()
 
 _SLUG_TO_NAME = {c.lower().replace(" ", "-"): c for c in TARGET_COMPANIES}
+
+
+def require_admin(x_api_key: str | None = Header(default=None)) -> None:
+    """Gate write/agent-trigger endpoints. Disabled (503) unless WAGE_ADMIN_TOKEN is set;
+    then requires a matching X-API-Key header."""
+    if not settings.admin_token:
+        raise HTTPException(status_code=503, detail="Admin endpoints disabled; set WAGE_ADMIN_TOKEN")
+    if x_api_key != settings.admin_token:
+        raise HTTPException(status_code=401, detail="Invalid or missing X-API-Key")
 
 
 class Offer(BaseModel):
@@ -89,17 +108,20 @@ def get_company(slug: str) -> dict:
 
 @app.post("/negotiate")
 def negotiate(offer: Offer) -> dict:
-    return counselor.run(offer.model_dump())
+    with _AGENT_LOCK:
+        return counselor.run(offer.model_dump())
 
 
-@app.post("/scout/run")
+@app.post("/scout/run", dependencies=[Depends(require_admin)])
 def run_scout() -> dict:
-    return scout.run()
+    with _AGENT_LOCK:
+        return scout.run()
 
 
-@app.post("/investigate")
+@app.post("/investigate", dependencies=[Depends(require_admin)])
 def run_investigator(anomaly: AnomalyIn) -> dict:
-    return investigator.run(anomaly.model_dump())
+    with _AGENT_LOCK:
+        return investigator.run(anomaly.model_dump())
 
 
 @app.get("/index")

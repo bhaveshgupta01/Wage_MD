@@ -65,32 +65,43 @@ def record_published_page(company: str, url: str, sample_size: int) -> None:
     )
 
 
+def _publish_content(*, geo_key: str, seo_title: str, markdown: str, summary: str) -> dict:
+    """Publish markdown to cited.md under a GEO question keyed by `geo_key`. Returns {url, content_id}."""
+    gid = _ensure_geo_question(geo_key)
+    res = _senso(["engine", "publish", "--data",
+                  json.dumps({"geo_question_id": gid, "raw_markdown": markdown,
+                              "seo_title": seo_title, "summary": summary}),
+                  "--publisher-ids", CITED_MD_PUBLISHER])
+    dests = res.get("publish_destinations") or []
+    url = (dests[0].get("display_url") if dests else None) or res.get("display_url", "")
+    return {"url": url, "content_id": res.get("content_id")}
+
+
 def publish_brief(company: str, markdown: str, summary: str = "", sample_size: int = 0) -> dict:
-    """Publish a company brief to cited.md. Returns {url, content_id}."""
-    with span("senso.publish", company=company) as s:
-        gid = _ensure_geo_question(company)
-        payload = {
-            "geo_question_id": gid,
-            "raw_markdown": markdown,
-            "seo_title": f"{company} — DOL-verified salary data (WAGE.md)",
-            "summary": summary or f"DOL PERM + H-1B LCA salary distribution for {company}.",
-        }
-        res = _senso(["engine", "publish", "--data", json.dumps(payload),
-                      "--publisher-ids", CITED_MD_PUBLISHER])
-        dests = res.get("publish_destinations") or []
-        url = (dests[0].get("display_url") if dests else None) or res.get("display_url", "")
-        s.set_tag("page_url", url)
-        s.set_tag("success", bool(url))
-        if url:
-            record_published_page(company, url, sample_size)
-        return {"url": url, "content_id": res.get("content_id"), "company": company}
+    """Publish a company brief to cited.md and record it in published_pages."""
+    with span("senso.publish", company=company, kind="brief") as s:
+        out = _publish_content(
+            geo_key=company, seo_title=f"{company} — DOL-verified salary data (WAGE.md)",
+            markdown=markdown, summary=summary or f"DOL PERM + H-1B LCA salary distribution for {company}.")
+        s.set_tag("page_url", out["url"])
+        s.set_tag("success", bool(out["url"]))
+        if out["url"]:
+            record_published_page(company, out["url"], sample_size)
+        return {**out, "company": company}
 
 
 def publish_anomaly_note(title: str, body: str, citations: list | None = None) -> dict:
+    """Publish a standalone anomaly note to cited.md. NOT recorded in published_pages (it's
+    not a company brief) so the company index stays clean."""
     md = f"# {title}\n\n{body}\n"
     if citations:
         md += "\n## Citations\n" + ", ".join(str(c) for c in citations)
-    return publish_brief(title, md, summary=title[:160])
+    with span("senso.publish", kind="anomaly_note") as s:
+        out = _publish_content(geo_key=f"anomaly::{title}", seo_title=title[:120],
+                               markdown=md, summary=title[:160])
+        s.set_tag("page_url", out["url"])
+        s.set_tag("success", bool(out["url"]))
+        return out
 
 
 def preflight() -> None:

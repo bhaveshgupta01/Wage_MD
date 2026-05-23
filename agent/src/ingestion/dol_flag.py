@@ -93,14 +93,17 @@ def _annualize(val, unit) -> float:
     return round(x * WAGE_UNIT_MULT.get(str(unit).upper().strip(), 1), 2)
 
 
-def _to_date(v) -> dt.date:
+def _parse_date(v) -> dt.date | None:
+    """Parse a decision date; return None (not a sentinel) if missing/unparseable."""
+    if isinstance(v, (dt.datetime, dt.date)):
+        return v.date() if isinstance(v, dt.datetime) else v
     s = str(v)[:10]
     if re.match(r"\d{4}-\d{2}-\d{2}", s):
         try:
             return dt.date.fromisoformat(s)
         except ValueError:
-            pass
-    return dt.date(1970, 1, 1)
+            return None
+    return None
 
 
 def parse_filtered(
@@ -120,7 +123,12 @@ def parse_filtered(
         wb.close()
         raise ValueError(f"missing columns {missing} in {path.name}; header[:8]={header[:8]}")
 
+    if "decision_date" not in idx:
+        wb.close()
+        raise ValueError(f"required column decision_date missing in {path.name}")
+
     rows: list[dict] = []
+    bad_dates = 0
     for raw in it:
         emp_raw = raw[idx["employer"]]
         canon = match_target(emp_raw)
@@ -132,12 +140,16 @@ def parse_filtered(
         wage_from = _annualize(raw[idx["wage_from"]], unit)
         if wage_from <= 0:
             continue
+        dval = _parse_date(raw[idx["decision_date"]])
+        if dval is None:  # don't poison partitions/freshness with a sentinel date
+            bad_dates += 1
+            continue
         wage_to = _annualize(raw[idx["wage_to"]], unit) if "wage_to" in idx else wage_from
         rows.append(
             {
                 "case_number": str(raw[idx["case_number"]] or ""),
                 "case_type": case_type,
-                "decision_date": _to_date(raw[idx["decision_date"]]) if "decision_date" in idx else dt.date(1970, 1, 1),
+                "decision_date": dval,
                 "employer_name_raw": str(emp_raw or ""),
                 "employer_normalized": canon,
                 "job_title_raw": str(raw[idx["job_title"]] or ""),
@@ -156,6 +168,8 @@ def parse_filtered(
         if limit and len(rows) >= limit:
             break
     wb.close()
+    if bad_dates:
+        print(f"  [dol_flag] skipped {bad_dates} rows with unparseable decision_date")
     return rows
 
 

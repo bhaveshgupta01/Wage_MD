@@ -144,9 +144,9 @@ def query_dicts(sql: str, parameters: dict | None = None) -> list[dict]:
     return [dict(zip(cols, row)) for row in res.result_rows]
 
 
-def command(sql: str) -> None:
+def command(sql: str, parameters: dict | None = None) -> None:
     with span("clickhouse.query", kind="command"):
-        get_client().command(sql)
+        get_client().command(sql, parameters=parameters or {})
 
 
 def insert(table: str, data: Sequence[Sequence[Any]], column_names: list[str]) -> int:

@@ -20,7 +20,7 @@ from ..core.clickhouse_client import query
 from ..core.config import settings
 from ..core.gemini_client import get_gemini
 from ..core.lapdog_setup import flush, span
-from ..ingestion.dol_flag import FILINGS_COLUMNS, insert_filings, reset_filings
+from ..ingestion.dol_flag import FILINGS_COLUMNS
 
 ROLE_FAMILIES = {"SWE", "PM", "Design", "FDE", "ML", "Data", "Other"}
 LEVELS = {"L1", "L2", "L3", "L4", "L5", "L6", "L7", "Unknown"}
@@ -95,11 +95,19 @@ def _classify_batch(pairs: list[tuple[str, str]], model: str) -> dict[tuple[str,
 
 
 def normalize_and_reload(*, model: str | None = None, batch_size: int = 40) -> dict:
-    """Read filings, classify distinct titles, reload with levels (repopulates the MV)."""
+    """Read filings, classify distinct titles, reload with levels (repopulates the MV).
+
+    Robustness (per review): (1) we read each row's EXISTING level and keep it when a title
+    isn't reclassified, so a transient Gemini failure never silently demotes rows to Unknown;
+    (2) if EVERY batch fails we abort without touching the table; (3) the reload goes through a
+    staging table + truncate-and-copy so the source data is safe until the swap, instead of a
+    Python-side TRUNCATE-then-insert that wipes filings if the insert dies mid-flight.
+    """
     model = model or settings.gemini_model_flash
     cols = [
         "case_number", "case_type", "decision_date", "employer_name_raw", "employer_normalized",
-        "job_title_raw", "soc_code", "soc_title", "wage_low_usd", "wage_high_usd", "wage_unit",
+        "job_title_raw", "soc_code", "soc_title", "role_family", "level_normalized",
+        "normalization_confidence", "wage_low_usd", "wage_high_usd", "wage_unit",
         "worksite_city", "worksite_state",
     ]
     rows = [dict(zip(cols, r)) for r in query(f"SELECT {','.join(cols)} FROM filings").result_rows]
@@ -108,35 +116,59 @@ def normalize_and_reload(*, model: str | None = None, batch_size: int = 40) -> d
 
     pairs = sorted({(r["employer_normalized"], r["job_title_raw"]) for r in rows})
     mapping: dict[tuple[str, str], dict] = {}
+    total_batches = (len(pairs) + batch_size - 1) // batch_size
+    failed_batches = 0
     with span("normalize.batch_classify", distinct_titles=len(pairs), total_rows=len(rows)):
         for i in range(0, len(pairs), batch_size):
             chunk = pairs[i : i + batch_size]
             try:
                 mapping.update(_classify_batch(chunk, model))
-            except Exception as e:  # keep going; unclassified -> Unknown
+            except Exception as e:  # keep existing levels for this chunk; don't demote
+                failed_batches += 1
                 print(f"  batch {i // batch_size} failed: {type(e).__name__}: {e}")
+
+    if total_batches and failed_batches == total_batches:
+        return {"status": "aborted", "reason": "all classification batches failed; filings untouched",
+                "failed_batches": failed_batches}
 
     reload_rows = []
     for r in rows:
-        cls = mapping.get((r["employer_normalized"], r["job_title_raw"]),
-                          {"role_family": "Other", "level": "Unknown", "confidence": 0.0})
-        reload_rows.append({
-            **r,
-            "role_family": cls["role_family"],
-            "level_normalized": cls["level"],
-            "normalization_confidence": cls["confidence"],
-        })
+        cls = mapping.get((r["employer_normalized"], r["job_title_raw"]))
+        if cls:
+            r = {**r, "role_family": cls["role_family"], "level_normalized": cls["level"],
+                 "normalization_confidence": cls["confidence"]}
+        # else: keep the row's existing role_family/level_normalized/normalization_confidence
+        reload_rows.append(r)
 
-    reset_filings()
-    n = insert_filings(reload_rows)
+    n = _swap_reload(reload_rows)
     flush()
     classified = sum(1 for r in reload_rows if r["level_normalized"] != "Unknown")
     return {
         "total_rows": n,
         "distinct_titles": len(pairs),
+        "failed_batches": failed_batches,
         "rows_with_level": classified,
         "pct_leveled": round(100 * classified / n, 1) if n else 0,
     }
+
+
+def _swap_reload(reload_rows: list[dict]) -> int:
+    """Atomically replace filings via a staging table, keeping data safe until the swap."""
+    from ..core.clickhouse_client import command, insert, query
+
+    command("DROP TABLE IF EXISTS filings_staging")
+    command("CREATE TABLE filings_staging AS filings")
+    data = [[r[c] for c in FILINGS_COLUMNS] for r in reload_rows]
+    insert("filings_staging", data, FILINGS_COLUMNS)
+    staged = query("SELECT count() FROM filings_staging").result_rows[0][0]
+    if staged != len(reload_rows):  # don't wipe filings if staging didn't take
+        command("DROP TABLE IF EXISTS filings_staging")
+        raise RuntimeError(f"staging count {staged} != expected {len(reload_rows)}; aborting reload")
+    command("TRUNCATE TABLE filings")
+    command("TRUNCATE TABLE salary_distributions")
+    command("INSERT INTO filings SELECT * FROM filings_staging")  # MV repopulates on this insert
+    command("DROP TABLE filings_staging")
+    return staged
 
 
 def run_batch() -> None:
