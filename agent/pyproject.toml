@@ -20,9 +20,9 @@ dependencies = [
     # Utilities
     "tenacity>=9.0",          # retries on flaky source/API calls
     "rich>=13.9",             # readable agent logs for the demo
-    # NOTE: Nimble SDK + Lapdog/OpenTelemetry tracing deps are pinned during
-    # pre-flight once exact package names are confirmed (Lapdog installs via brew;
-    # in-code tracing TBD: ddtrace vs. opentelemetry-sdk + OTLP exporter).
+    # Observability: Lapdog's collector on :8126 speaks the Datadog trace-agent
+    # protocol (/v0.4/traces), so ddtrace emits our spans straight to Lapdog.
+    "ddtrace>=2.17",
 ]
 
 [project.optional-dependencies]
