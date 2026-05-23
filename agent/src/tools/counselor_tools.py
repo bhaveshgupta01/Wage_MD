@@ -5,12 +5,27 @@ from ..core.agent_loop import Tool
 from . import queries
 
 
+def ensure_company_data(company: str) -> dict:
+    """Fetch-on-miss: if we have no filings for this company, pull them from DOL data on demand."""
+    from ..ingestion.on_demand import ingest_company
+
+    return ingest_company(company)
+
+
 def done(report: str) -> dict:
     return {"report": report}
 
 
 def get_tools() -> list[Tool]:
     return [
+        Tool(
+            "ensure_company_data",
+            "If query_salary_distribution returns sample_size 0 for a company, call this FIRST to "
+            "fetch that company's DOL filings on demand (it resolves the legal employer name and "
+            "ingests from DOL data), then re-query. No-op if the company is already loaded.",
+            ensure_company_data,
+            {"type": "object", "properties": {"company": {"type": "string"}}, "required": ["company"]},
+        ),
         Tool(
             "query_salary_distribution",
             "DOL-verified wage distribution (p25/p50/p75/p90, sample_size, example case numbers) "

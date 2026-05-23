@@ -71,15 +71,13 @@ def health() -> dict:
 @app.get("/companies")
 def companies() -> dict:
     rows = query(
-        "SELECT employer_normalized, count() FROM filings WHERE employer_normalized IN %(t)s "
-        "GROUP BY employer_normalized ORDER BY 2 DESC", {"t": TARGET_COMPANIES},
+        "SELECT employer_normalized, count() FROM filings GROUP BY employer_normalized "
+        "ORDER BY 2 DESC LIMIT 60"
     ).result_rows
     return {"companies": [{"name": r[0], "slug": r[0].lower().replace(" ", "-"), "filings": r[1]} for r in rows]}
 
 
-@app.get("/company/{slug}")
-def get_company(slug: str) -> dict:
-    company = _slug_to_company(slug)
+def _company_payload(company: str) -> dict:
     rows = query(
         "SELECT role_family, level_normalized, count(), round(quantile(0.5)(wage_low_usd)), "
         "round(quantile(0.75)(wage_low_usd)), round(quantile(0.9)(wage_low_usd)) "
@@ -104,6 +102,20 @@ def get_company(slug: str) -> dict:
         ],
         "citedUrl": pub[0][0] if pub else None,
     }
+
+
+@app.get("/company/{slug}")
+def get_company(slug: str, fetch: bool = True) -> dict:
+    company = _slug_to_company(slug)
+    payload = _company_payload(company)
+    if payload["total_filings"] == 0 and fetch:  # fetch-on-miss, then re-query
+        from ..ingestion.on_demand import ingest_company
+
+        with _AGENT_LOCK:
+            res = ingest_company(company)
+        payload = _company_payload(res.get("company", company))
+        payload["fetched_on_demand"] = res.get("ingested", 0)
+    return payload
 
 
 @app.post("/negotiate")

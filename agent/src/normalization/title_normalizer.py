@@ -94,6 +94,32 @@ def _classify_batch(pairs: list[tuple[str, str]], model: str) -> dict[tuple[str,
     return out
 
 
+def normalize_rows(rows: list[dict], *, model: str | None = None, batch_size: int = 40) -> list[dict]:
+    """Classify the distinct titles in `rows` and set role_family/level/confidence in memory.
+
+    Used by on-demand ingestion to level a freshly-fetched company before INSERT (so the MV gets
+    correct levels), without a full corpus reload. Rows whose title can't be classified keep the
+    placeholder ('Other'/'Unknown') they came in with.
+    """
+    model = model or settings.gemini_model_flash
+    pairs = sorted({(r["employer_normalized"], r["job_title_raw"]) for r in rows})
+    mapping: dict[tuple[str, str], dict] = {}
+    with span("normalize.rows", distinct_titles=len(pairs), rows=len(rows)):
+        for i in range(0, len(pairs), batch_size):
+            try:
+                mapping.update(_classify_batch(pairs[i : i + batch_size], model))
+            except Exception as e:
+                print(f"  normalize_rows batch {i // batch_size} failed: {type(e).__name__}: {e}")
+    out = []
+    for r in rows:
+        cls = mapping.get((r["employer_normalized"], r["job_title_raw"]))
+        if cls:
+            r = {**r, "role_family": cls["role_family"], "level_normalized": cls["level"],
+                 "normalization_confidence": cls["confidence"]}
+        out.append(r)
+    return out
+
+
 def normalize_and_reload(*, model: str | None = None, batch_size: int = 40) -> dict:
     """Read filings, classify distinct titles, reload with levels (repopulates the MV).
 

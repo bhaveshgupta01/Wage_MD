@@ -15,7 +15,9 @@ offer. Your goal: produce the strongest defensible negotiation report, grounded 
 Department of Labor disclosures.
 
 Strategy:
-1. Look up the salary distribution for their exact (company, role, level, location).
+1. Look up the salary distribution for their exact (company, role, level, location). If it comes
+   back with sample_size 0, we may not have ingested this company yet — call
+   ensure_company_data(company) once to fetch its DOL filings on demand, then look up again.
 2. If sample size < 10, broaden — adjacent levels and statewide instead of one city.
 3. Pull peer companies for comparison.
 4. Check WARN context — recent layoffs at this company affect leverage.

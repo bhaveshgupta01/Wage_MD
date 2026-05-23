@@ -107,10 +107,18 @@ def _parse_date(v) -> dt.date | None:
 
 
 def parse_filtered(
-    path: pathlib.Path, case_type: str, *, targets_only: bool = True, limit: int | None = None
+    path: pathlib.Path, case_type: str, *, targets_only: bool = True, limit: int | None = None,
+    employer_patterns: list[str] | None = None, canonical: str | None = None,
 ) -> list[dict]:
-    """Parse an .xlsx into filings rows. targets_only keeps just the demo companies."""
+    """Parse an .xlsx into filings rows.
+
+    - default: keep the hand-curated target companies (targets_only).
+    - employer_patterns set: keep any row whose raw employer contains one of the (uppercased)
+      patterns, labeling it `canonical` — used by on-demand fetch-on-miss for arbitrary companies.
+    """
     from ..normalization.companies import match_target, normalize_employer
+
+    patterns_up = [p.upper() for p in employer_patterns] if employer_patterns else None
 
     wb = openpyxl.load_workbook(path, read_only=True)
     ws = wb.active
@@ -131,11 +139,17 @@ def parse_filtered(
     bad_dates = 0
     for raw in it:
         emp_raw = raw[idx["employer"]]
-        canon = match_target(emp_raw)
-        if targets_only and canon is None:
-            continue
-        if canon is None:
-            canon = normalize_employer(emp_raw)
+        if patterns_up is not None:  # on-demand: match arbitrary employer by pattern
+            up = str(emp_raw or "").upper()
+            if not any(p in up for p in patterns_up):
+                continue
+            canon = canonical or normalize_employer(emp_raw)
+        else:
+            canon = match_target(emp_raw)
+            if targets_only and canon is None:
+                continue
+            if canon is None:
+                canon = normalize_employer(emp_raw)
         unit = raw[idx["wage_unit"]] if "wage_unit" in idx else "Year"
         wage_from = _annualize(raw[idx["wage_from"]], unit)
         if wage_from <= 0:
