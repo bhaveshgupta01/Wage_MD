@@ -1,19 +1,71 @@
 """Investigator — handles anomaly flags and decides whether to republish.
 
-Observe an anomaly (data shift / WARN filing / new company) → decide real vs. suspicious
-vs. noise → act (query data, regenerate brief, publish via Senso, optional anomaly note) →
-observe publish success → decide done/follow-up. Specializes run_agent with
-investigator_tools and the Investigator system prompt (see SPEC.md). Conservative by design.
+Observe an anomaly -> decide real vs. suspicious vs. noise -> act (query data, regenerate
+the brief, publish via Senso, optional anomaly note) -> observe publish -> done. Specializes
+run_agent with investigator_tools + the SPEC prompt. Conservative by design.
 """
-from src.core.agent_loop import run_agent  # noqa: F401
+from __future__ import annotations
 
-SYSTEM_PROMPT = "TODO: Investigator system prompt (see SPEC.md)."
+from ..core.agent_loop import AgentLoopExhausted, run_agent
+from ..core.clickhouse_client import query
+from ..core.config import settings
+from ..tools.investigator_tools import get_tools
+
+SYSTEM_PROMPT = """You are the Investigator for WAGE.md. You handle anomaly flags from the Scout
+and from automated data checks. Your goal: decide whether each anomaly is real and meaningful,
+and if so, regenerate and republish the affected company brief.
+
+When you receive an anomaly:
+1. Query the underlying data to understand what changed (WARN filings, distribution shift).
+2. Compare to historical norms.
+3. Decide: is this real (publish), suspicious (need more data), or noise (dismiss)?
+4. If real: regenerate the brief with the new context, then publish it via Senso to cited.md.
+5. Optionally publish a standalone anomaly note for major events (e.g. layoffs > 1000 people).
+
+Be conservative. Don't republish for noise. The published index must remain credible. When you
+publish, confirm you received a cited.md URL. Call done() with a summary of what you decided
+and why (include any published URL)."""
 
 
-def run(anomaly: dict | None = None) -> dict:
-    """Investigate a single anomaly (or scan open anomalies)."""
-    raise NotImplementedError("Investigator not implemented in skeleton")
+def _next_open_anomaly() -> dict | None:
+    rows = query(
+        "SELECT anomaly_id, severity, description, company FROM anomalies "
+        "WHERE investigation_status='open' ORDER BY detected_at DESC LIMIT 1"
+    ).result_rows
+    if not rows:
+        return None
+    r = rows[0]
+    return {"anomaly_id": r[0], "severity": r[1], "description": r[2], "company": r[3]}
+
+
+def run(anomaly: dict | None = None, model: str | None = None) -> dict:
+    anomaly = anomaly or _next_open_anomaly()
+    if not anomaly:
+        return {"status": "no_open_anomalies"}
+    goal = (
+        "Investigate this anomaly and decide whether to republish the company's brief:\n"
+        f"- Company: {anomaly.get('company')}\n"
+        f"- Severity: {anomaly.get('severity')}\n"
+        f"- Description: {anomaly.get('description')}\n"
+        "Query the WARN and salary data to verify it, and if it's real and material, regenerate "
+        "and publish the company's brief to cited.md. Then call done() with your decision and the URL."
+    )
+    try:
+        return run_agent(
+            goal=goal,
+            tools=get_tools(),
+            system_prompt=SYSTEM_PROMPT,
+            model=model or settings.gemini_model_flash,
+            agent_name="investigator",
+            max_iterations=8,
+        )
+    except AgentLoopExhausted as e:
+        return {"status": "exhausted", "iterations": e.iterations, "goal": e.goal}
 
 
 if __name__ == "__main__":
-    run()
+    import json
+
+    demo = {"company": "Amazon", "severity": "high",
+            "description": "Amazon filed WARN notices for ~6,975 layoffs in California."}
+    print(json.dumps(run(demo), indent=2, default=str))

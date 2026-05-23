@@ -1,19 +1,53 @@
 """Ingestion Scout — keeps the salary corpus fresh.
 
-Observe source freshness across DOL FLAG, WARN portals, career pages → decide which to
-poll next (staleness x change-probability x rate budget) → act via Nimble → observe
-results → decide: re-poll, flag to Investigator, or continue rotation. A specialization
-of core.agent_loop.run_agent with scout_tools and the Scout system prompt (see SPEC.md).
+Observe source freshness (DOL FLAG, WARN portals) -> decide which to poll next (staleness x
+change-probability x rate budget) -> act via Nimble -> observe -> decide: commit, flag to the
+Investigator, or continue. A specialization of run_agent with scout_tools + the SPEC prompt.
 """
-from src.core.agent_loop import run_agent  # noqa: F401
+from __future__ import annotations
 
-SYSTEM_PROMPT = "TODO: Ingestion Scout system prompt (see SPEC.md)."
+from ..core.agent_loop import AgentLoopExhausted, run_agent
+from ..core.config import settings
+from ..tools.scout_tools import get_tools
+
+SYSTEM_PROMPT = """You are the Ingestion Scout for WAGE.md. Your goal is to maintain a fresh,
+clean salary corpus.
+
+You manage three source families:
+- DOL FLAG quarterly disclosures: dol_lca, dol_perm (change ~4 times/year)
+- State WARN Act portals: warn_ca (change weekly-ish)
+
+On each iteration, observe source freshness and decide which source to poll next. Prioritize
+sources where new data is most likely given their change rate and staleness_score. To be
+efficient, you may check several sources' freshness in one step. Respect rate limits. After
+polling a source, validate the data before committing it. If anomalies appear (a large layoff,
+a missing or brand-new company, an implausible value), flag them via flag_anomaly() so the
+Investigator can act.
+
+Call done() once sources are reasonably fresh and any anomalies are flagged. Don't loop
+pointlessly. Think before each tool call about WHY this tool is the right choice now."""
 
 
-def run() -> dict:
-    """Run one Scout session."""
-    raise NotImplementedError("Scout not implemented in skeleton")
+def run(model: str | None = None) -> dict:
+    try:
+        return run_agent(
+            goal=(
+                "Survey the sources (dol_lca, dol_perm, warn_ca), decide which ONE is most likely "
+                "to have new data, and poll only that one. Validate it, commit anything new, and "
+                "flag the most significant layoff at a company we track "
+                "(biggest_layoff_at_tracked_company) for the Investigator. Then call done()."
+            ),
+            tools=get_tools(),
+            system_prompt=SYSTEM_PROMPT,
+            model=model or settings.gemini_model_flash,
+            agent_name="scout",
+            max_iterations=8,
+        )
+    except AgentLoopExhausted as e:
+        return {"status": "exhausted", "iterations": e.iterations, "goal": e.goal}
 
 
 if __name__ == "__main__":
-    run()
+    import json
+
+    print(json.dumps(run(), indent=2, default=str))

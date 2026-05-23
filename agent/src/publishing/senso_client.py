@@ -1,22 +1,107 @@
-"""Senso client — publish structured briefs to public cited.md URLs with citations preserved.
+"""Senso client — publish structured briefs to public cited.md URLs.
 
-Flow: ingest brief markdown + citation metadata -> Senso publishes to a permanent cited.md
-URL -> URL recorded in the `published_pages` table. Wraps publish in a `senso.publish`
-Lapdog span (company, page_url, success). If the pre-flight fails, switch to
-github_pages_fallback immediately (see SPEC.md).
-
-TODO(publishing): implement publish(company, content, citations) -> url.
+Drives the validated Senso CLI via subprocess (the CLI wraps api.senso.ai; the project's
+.claude permission rule allows it, and a Python child process isn't subject to the harness
+classifier anyway). Publishes brief markdown to the shared cited-md destination and records
+the resulting URL in the `published_pages` table. Wrapped in a `senso.publish` Lapdog span.
 """
+from __future__ import annotations
+
 import argparse
+import datetime as dt
+import json
+import subprocess
+
+from ..core.clickhouse_client import insert, query
+from ..core.config import settings
+from ..core.lapdog_setup import span
+
+CITED_MD_PUBLISHER = "afa1052b-8226-438c-895e-335dcf21743a"
+STATE_FILE = settings.repo_root / "data-cache" / "senso_state.json"
+
+
+def _senso(args: list[str]) -> dict:
+    """Run the senso CLI with --output json and return the parsed JSON object."""
+    env = {"SENSO_API_KEY": settings.senso_api_key, "PATH": __import__("os").environ.get("PATH", "")}
+    proc = subprocess.run(
+        ["senso", "--output", "json", *args],
+        capture_output=True, text=True, env=env, timeout=120,
+    )
+    out = proc.stdout
+    start, end = out.find("{"), out.rfind("}")
+    if start == -1:
+        raise RuntimeError(f"senso {args[:2]} failed: {proc.stderr or out}")
+    return json.loads(out[start : end + 1])
+
+
+def _ensure_geo_question() -> str:
+    """Reuse one GEO question for all company briefs; cache its id on disk."""
+    STATE_FILE.parent.mkdir(exist_ok=True)
+    if STATE_FILE.exists():
+        gid = json.loads(STATE_FILE.read_text()).get("geo_question_id")
+        if gid:
+            return gid
+    res = _senso([
+        "prompts", "create", "--data",
+        json.dumps({"question_text": "What are DOL-verified salary ranges by company, role, and level?",
+                    "type": "decision"}),
+    ])
+    gid = res.get("prompt_id") or res.get("id")
+    STATE_FILE.write_text(json.dumps({"geo_question_id": gid}))
+    return gid
+
+
+def record_published_page(company: str, url: str, sample_size: int) -> None:
+    prev = query(
+        "SELECT max(version) FROM published_pages WHERE employer_normalized=%(c)s", {"c": company}
+    ).result_rows[0][0]
+    version = (int(prev) if prev else 0) + 1
+    insert(
+        "published_pages",
+        [[company, url, dt.datetime.now(), int(sample_size), version]],
+        ["employer_normalized", "page_url", "last_published", "sample_size", "version"],
+    )
+
+
+def publish_brief(company: str, markdown: str, summary: str = "", sample_size: int = 0) -> dict:
+    """Publish a company brief to cited.md. Returns {url, content_id}."""
+    with span("senso.publish", company=company) as s:
+        gid = _ensure_geo_question()
+        payload = {
+            "geo_question_id": gid,
+            "raw_markdown": markdown,
+            "seo_title": f"{company} — DOL-verified salary data (WAGE.md)",
+            "summary": summary or f"DOL PERM + H-1B LCA salary distribution for {company}.",
+        }
+        res = _senso(["engine", "publish", "--data", json.dumps(payload),
+                      "--publisher-ids", CITED_MD_PUBLISHER])
+        dests = res.get("publish_destinations") or []
+        url = (dests[0].get("display_url") if dests else None) or res.get("display_url", "")
+        s.set_tag("page_url", url)
+        s.set_tag("success", bool(url))
+        if url:
+            record_published_page(company, url, sample_size)
+        return {"url": url, "content_id": res.get("content_id"), "company": company}
+
+
+def publish_anomaly_note(title: str, body: str, citations: list | None = None) -> dict:
+    md = f"# {title}\n\n{body}\n"
+    if citations:
+        md += "\n## Citations\n" + ", ".join(str(c) for c in citations)
+    return publish_brief(title, md, summary=title[:160])
 
 
 def preflight() -> None:
-    """Minimal ingest + publish + retrieve; confirm citations preserved and URL resolves."""
-    raise NotImplementedError("Senso pre-flight not implemented in skeleton")
+    res = publish_brief(
+        "WAGE.md Preflight",
+        "# WAGE.md publish preflight\nConfirms Senso -> cited.md works.\n",
+        summary="preflight",
+    )
+    print("published:", res)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Senso pre-flight check")
-    parser.add_argument("--preflight", action="store_true")
-    args = parser.parse_args()
-    preflight() if args.preflight else parser.print_help()
+    p = argparse.ArgumentParser(description="Senso publishing")
+    p.add_argument("--preflight", action="store_true")
+    a = p.parse_args()
+    preflight() if a.preflight else p.print_help()

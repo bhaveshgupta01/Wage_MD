@@ -1,0 +1,147 @@
+"""Shared ClickHouse query helpers used by the Counselor and Investigator tools.
+
+Percentiles come straight from the filings table (quantiles over wage_low_usd) — with only
+thousands of target-company rows these are sub-100ms, and querying the table directly keeps
+results correct regardless of materialized-view refresh timing. Every distribution returns
+real DOL case numbers as examples so the agents can cite them.
+"""
+from __future__ import annotations
+
+import re
+
+from ..core.clickhouse_client import query
+
+FLAG_URL = "https://flag.dol.gov/case-data"
+
+
+def _loc_clause(location: str | None, params: dict) -> str:
+    if not location:
+        return ""
+    loc = location.strip()
+    if len(loc) <= 2 and loc.isalpha():
+        params["loc_state"] = loc.upper()
+        return " AND worksite_state = %(loc_state)s"
+    params["loc_city"] = loc
+    return " AND positionCaseInsensitive(worksite_city, %(loc_city)s) > 0"
+
+
+def _examples(where_sql: str, params: dict, limit: int = 5) -> list[dict]:
+    rows = query(
+        f"SELECT case_number, case_type, job_title_raw, round(wage_low_usd), "
+        f"worksite_city, worksite_state, toString(decision_date) "
+        f"FROM filings WHERE {where_sql} ORDER BY wage_low_usd DESC LIMIT {limit}",
+        params,
+    ).result_rows
+    return [
+        {"case_number": r[0], "case_type": r[1], "job_title": r[2], "wage_usd": int(r[3]),
+         "worksite": f"{r[4]}, {r[5]}", "decision_date": r[6], "source": FLAG_URL}
+        for r in rows
+    ]
+
+
+def _distribution(where: list[str], params: dict, label: dict) -> dict:
+    where_sql = " AND ".join(where)
+    row = query(
+        f"SELECT count(), quantiles(0.25,0.5,0.75,0.9)(wage_low_usd), "
+        f"round(min(wage_low_usd)), round(max(wage_low_usd)) FROM filings WHERE {where_sql}",
+        params,
+    ).result_rows[0]
+    n, q, lo, hi = row[0], row[1], row[2], row[3]
+    out = {**label, "sample_size": n}
+    if n:
+        out.update(
+            p25=int(round(q[0])), p50=int(round(q[1])), p75=int(round(q[2])), p90=int(round(q[3])),
+            min=int(lo), max=int(hi), examples=_examples(where_sql, params),
+        )
+    return out
+
+
+def salary_distribution(company: str, role_family: str = "", level: str = "", location: str = "") -> dict:
+    where = ["employer_normalized = %(c)s", "wage_low_usd > 0"]
+    params: dict = {"c": company}
+    if role_family:
+        where.append("role_family = %(rf)s"); params["rf"] = role_family
+    if level:
+        where.append("level_normalized = %(lv)s"); params["lv"] = level
+    where.append("TRUE" + _loc_clause(location, params))
+    return _distribution(
+        where, params,
+        {"company": company, "role_family": role_family or "any", "level": level or "any",
+         "location": location or "any"},
+    )
+
+
+def broadened_distribution(company: str, role_family: str = "", level_range: str = "", location_state: str = "") -> dict:
+    where = ["employer_normalized = %(c)s", "wage_low_usd > 0"]
+    params: dict = {"c": company}
+    if role_family:
+        where.append("role_family = %(rf)s"); params["rf"] = role_family
+    levels = re.findall(r"L[1-7]", (level_range or "").upper())
+    if "-" in level_range and len(levels) == 2:
+        levels = [f"L{i}" for i in range(int(levels[0][1]), int(levels[1][1]) + 1)]
+    if levels:
+        params["lvls"] = levels
+        where.append("level_normalized IN %(lvls)s")
+    else:
+        where.append("level_normalized != 'Unknown'")
+    if location_state:
+        params["st"] = location_state.strip().upper()
+        where.append("worksite_state = %(st)s")
+    return _distribution(
+        where, params,
+        {"company": company, "role_family": role_family or "any",
+         "levels": levels or "all known", "location_state": location_state or "any state"},
+    )
+
+
+def peer_companies(company: str, role_family: str = "") -> list[dict]:
+    where = ["level_normalized != 'Unknown'", "wage_low_usd > 0", "employer_normalized != %(c)s"]
+    params: dict = {"c": company}
+    if role_family:
+        where.append("role_family = %(rf)s"); params["rf"] = role_family
+    rows = query(
+        f"SELECT employer_normalized, count(), round(quantile(0.5)(wage_low_usd)) "
+        f"FROM filings WHERE {' AND '.join(where)} GROUP BY employer_normalized "
+        f"HAVING count() >= 5 ORDER BY 3 DESC LIMIT 8",
+        params,
+    ).result_rows
+    return [{"company": r[0], "sample_size": r[1], "median_wage_usd": int(r[2])} for r in rows]
+
+
+def warn_context(company: str, timeframe_days: int = 540) -> dict:
+    rows = query(
+        "SELECT toString(notice_date), toString(effective_date), employees_affected, raw_data "
+        "FROM warn_filings WHERE employer_normalized = %(c)s AND notice_date >= today() - %(d)s "
+        "ORDER BY notice_date DESC LIMIT 15",
+        {"c": company, "d": int(timeframe_days)},
+    ).result_rows
+    total = sum(int(r[2]) for r in rows)
+    return {
+        "company": company,
+        "window_days": int(timeframe_days),
+        "notice_count": len(rows),
+        "total_employees_affected": total,
+        "recent_notices": [
+            {"notice_date": r[0], "effective_date": r[1], "employees_affected": int(r[2])}
+            for r in rows[:8]
+        ],
+    }
+
+
+def filing_details(case_number: str) -> dict:
+    rows = query(
+        "SELECT case_number, case_type, employer_normalized, job_title_raw, soc_title, "
+        "round(wage_low_usd), round(wage_high_usd), worksite_city, worksite_state, "
+        "toString(decision_date), level_normalized, role_family "
+        "FROM filings WHERE case_number = %(cn)s LIMIT 1",
+        {"cn": case_number},
+    ).result_rows
+    if not rows:
+        return {"error": "case not found", "case_number": case_number}
+    r = rows[0]
+    return {
+        "case_number": r[0], "case_type": r[1], "employer": r[2], "job_title": r[3],
+        "soc_title": r[4], "wage_low_usd": int(r[5]), "wage_high_usd": int(r[6]),
+        "worksite": f"{r[7]}, {r[8]}", "decision_date": r[9], "level": r[10],
+        "role_family": r[11], "source": FLAG_URL,
+    }
