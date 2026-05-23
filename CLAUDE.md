@@ -46,20 +46,20 @@ Legend: ✅ done · 🚧 in progress · ⏳ planned
 |---|---|---|
 | Project skeleton | ✅ | dirs + stubs + root files + git committed v0.0-skeleton |
 | Pre-flight checks | ✅ | ClickHouse ✅, Gemini ✅ (key in nyu-clopud-hw2), Nimble key stored (fetch test pending), Senso ✅ PUBLISHED LIVE to cited.md, Lapdog ✅ (collector on :8126) |
-| Core infra (agent_loop, gemini/clickhouse/nimble clients, lapdog_setup) | ⏳ | |
-| ClickHouse schema (tables + materialized view) | ⏳ | |
-| DOL FLAG ingestion (downloader + parser) | ⏳ | |
-| Scout agent + tools | ⏳ | |
-| Title normalization (Gemini batch) | ⏳ | |
-| WARN CA scraping | ⏳ | WA/NY are cut candidates |
-| Investigator agent + tools | ⏳ | cut candidate if behind at hour 5 |
-| Counselor agent + tools | ⏳ | |
-| FastAPI server | ⏳ | |
-| Next.js frontend (/, /company/[slug], /negotiate) | ⏳ | /about, /index are cut candidates |
-| Senso publishing (or GH Pages fallback) | ⏳ | core dependency, not a sidecar |
-| Briefs for top companies | ⏳ | target 5–10 published |
-| Lapdog polish (name spans) | ⏳ | trace tree = proof of agency in demo |
-| End-to-end demo test | ⏳ | |
+| Core infra (run_agent, gemini/clickhouse/nimble clients, lapdog_setup) | ✅ | echo agent passes; spans → Lapdog :8126 |
+| ClickHouse schema (tables + materialized view) | ✅ | 6 tables + salary_distributions MV live |
+| DOL FLAG ingestion (downloader + parser) | ✅ | 13,435 real filings (PERM FY2026Q2 + LCA FY2025Q1) via Nimble base64 |
+| Scout agent + tools | ✅ | tested: real freshness→fetch WARN→validate→commit→flag |
+| Title normalization (Gemini batch) | ✅ | 62% of 13,435 leveled; MV populated |
+| WARN CA scraping | ✅ | 1,428 CA notices via Nimble (Amazon 6,975 / Meta 880) |
+| Investigator agent + tools | ✅ | tested: Amazon WARN→regen brief→published to cited.md |
+| Counselor agent + tools | ✅ | tested: broadens thin sample, cites real cases, $300k rec |
+| FastAPI server | ✅ | /health /companies /company/{slug} /negotiate /investigate /index |
+| Next.js frontend (/, /company/[slug], /negotiate, /index, /about) | ✅ | builds clean; wired to API |
+| Senso publishing | ✅ | per-company cited.md briefs (no GH Pages fallback needed) |
+| Briefs for top companies | 🚧 | re-publishing with per-company URLs |
+| Lapdog polish (name spans) | ✅ | deliberate span tree throughout |
+| End-to-end demo test | 🚧 | both agent beats verified; full make-demo pass pending |
 
 ## Tech stack
 
