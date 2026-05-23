@@ -34,20 +34,22 @@ def _senso(args: list[str]) -> dict:
     return json.loads(out[start : end + 1])
 
 
-def _ensure_geo_question() -> str:
-    """Reuse one GEO question for all company briefs; cache its id on disk."""
+def _ensure_geo_question(company: str) -> str:
+    """One GEO question per company so each brief is its own cited.md article. Cached on disk."""
     STATE_FILE.parent.mkdir(exist_ok=True)
-    if STATE_FILE.exists():
-        gid = json.loads(STATE_FILE.read_text()).get("geo_question_id")
-        if gid:
-            return gid
+    state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
+    by_company = state.get("by_company", {})
+    if company in by_company:
+        return by_company[company]
     res = _senso([
         "prompts", "create", "--data",
-        json.dumps({"question_text": "What are DOL-verified salary ranges by company, role, and level?",
+        json.dumps({"question_text": f"What are DOL-verified salary ranges at {company} by role and level?",
                     "type": "decision"}),
     ])
     gid = res.get("prompt_id") or res.get("id")
-    STATE_FILE.write_text(json.dumps({"geo_question_id": gid}))
+    by_company[company] = gid
+    state["by_company"] = by_company
+    STATE_FILE.write_text(json.dumps(state))
     return gid
 
 
@@ -66,7 +68,7 @@ def record_published_page(company: str, url: str, sample_size: int) -> None:
 def publish_brief(company: str, markdown: str, summary: str = "", sample_size: int = 0) -> dict:
     """Publish a company brief to cited.md. Returns {url, content_id}."""
     with span("senso.publish", company=company) as s:
-        gid = _ensure_geo_question()
+        gid = _ensure_geo_question(company)
         payload = {
             "geo_question_id": gid,
             "raw_markdown": markdown,

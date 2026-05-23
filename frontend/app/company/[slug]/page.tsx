@@ -1,6 +1,8 @@
 // Server component — fetches the percentile distribution from the FastAPI middleware.
 import { getCompany } from "@/lib/api";
 
+export const dynamic = "force-dynamic"; // rendered per-request (depends on the live API)
+
 const fmt = (n: number) => "$" + n.toLocaleString();
 
 export default async function CompanyPage({ params }: { params: { slug: string } }) {

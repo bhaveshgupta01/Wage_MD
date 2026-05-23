@@ -1,6 +1,8 @@
 // Lists all published cited.md pages (server component).
 import { listPublished } from "@/lib/api";
 
+export const dynamic = "force-dynamic"; // rendered per-request (depends on the live API)
+
 export default async function IndexPage() {
   let pages: Awaited<ReturnType<typeof listPublished>>["pages"] = [];
   try {
