@@ -1,12 +1,12 @@
 # WAGE.md — 3-minute demo script
 
 Real numbers from the live build (13,435 DOL filings, 10 companies). Swap in the exact
-cited.md URLs from the `/index` page when recording.
+cited.md URLs from the `/briefs` page when recording.
 
 ## Pre-roll setup
 - Terminal A: `make api` (FastAPI on :8000). Terminal B: `make frontend` (Next.js on :3000).
 - Lapdog running (`lapdog status`); dashboard open at lapdog.datadoghq.com.
-- Browser tabs: WAGE.md `/`, the Lapdog dashboard, the published `/index`, one cited.md brief.
+- Browser tabs: WAGE.md `/`, the Lapdog dashboard, the published `/briefs`, one cited.md brief.
 
 ---
 
@@ -44,7 +44,7 @@ Type into `/negotiate`: Anthropic · SWE · L5 · San Francisco · base $215,000
 > was real and material, regenerated Amazon's salary brief with layoff context, and published it
 > to cited.md. On its own." (Open the published Amazon brief on cited.md.)
 > "Every claim cited to a DOL case number. Public. Agent-discoverable. Here's the whole index."
-(Open `/index`.)
+(Open `/briefs`.)
 
 ### 2:30–3:00 — The close
 > "Built solo in a day with Claude Code. Five sponsor tools, every one doing real work: Nimble
@@ -61,4 +61,4 @@ End card: GitHub URL · cited.md index · "built with Nimble · ClickHouse · Se
 - 13,435 DOL filings, 10 companies, real case numbers — `GET /companies`, `/company/{slug}`.
 - Anthropic SWE L5 median ~$300K; offer $215K below p25 — Counselor report.
 - Amazon ~6,975 CA WARN layoffs — `warn_filings`; Investigator republished its brief.
-- Live cited.md briefs — `/index`.
+- Live cited.md briefs — `/briefs`.

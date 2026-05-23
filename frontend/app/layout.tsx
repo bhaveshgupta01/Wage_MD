@@ -19,7 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </Link>
             <div className="flex gap-5 text-neutral-600">
               <Link href="/negotiate">Negotiate</Link>
-              <Link href="/index">Index</Link>
+              <Link href="/briefs">Index</Link>
               <Link href="/about">About</Link>
             </div>
           </nav>

@@ -11,7 +11,7 @@ defaults, no animations (see SPEC.md "Risk: what NOT to spend time on").
 | `/company/[slug]` | `app/company/[slug]/page.tsx` | Percentile table + link to cited.md page |
 | `/negotiate` | `app/negotiate/page.tsx` | Offer form → calls the Counselor agent |
 | `/about` | `app/about/page.tsx` | Methodology (cut candidate) |
-| `/index` | `app/index/page.tsx` | List of published cited.md pages (cut candidate) |
+| `/briefs` | `app/briefs/page.tsx` | List of published cited.md pages (cut candidate) |
 
 Server components query ClickHouse through the FastAPI middleware via
 [lib/api.ts](lib/api.ts). Set `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`).
