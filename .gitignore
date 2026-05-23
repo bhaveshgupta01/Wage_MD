@@ -44,3 +44,7 @@ data-cache/
 # --- Lapdog / local telemetry dumps ---
 *.lapdog.json
 traces/
+
+# Claude Code local settings + scratch
+.claude/settings.local.json
+.claude/senso_publish_payload.json
