@@ -2,11 +2,15 @@
 
 **The salary index built from federal filings — agent-discoverable, every number cited.**
 
+> 🏆 **2nd place — Nimble track**, Agentic Engineering Hackathon (Datadog NYC).
+
 Glassdoor is rumor. Levels.fyi is crowdsourced. But the US Department of Labor has
 the *real* numbers: every company sponsoring an H1B or PERM case must legally disclose
 actual salaries by job title. WAGE.md ingests those ~2.5M disclosures, normalizes them
 across companies and role taxonomies, autonomously investigates anomalies, and publishes
 a public, citable salary index to [cited.md](https://cited.md).
+
+![WAGE.md — the intro page](docs/screenshots/wage-md-home.png)
 
 > Built solo in 8 hours for the Agentic Engineering Hackathon at Datadog NYC.
 
